@@ -9,10 +9,11 @@ NATIVE **KDE / QT 6** DESKTOP CHAT CLIENT FOR LOCAL [OLLAMA](https://ollama.com)
 - STREAMING CHAT WITH ANY INSTALLED OLLAMA MODEL
 - MODEL DROPDOWN (AUTO-REFRESH FROM LOCAL API)
 - ONLINE / OFFLINE STATUS INDICATOR
-- **FILE ATTACH** (TOP-BAR 📎) FOR DOCUMENTS AND SOURCE CODE
+- **FILE ATTACH** (TOP-BAR 📎) FOR TEXT, SOURCE CODE, **PDF, DOCX, XLSX**
 - CLEAR / NEW CHAT
 - STOP GENERATION (ESC OR STOP BUTTON)
-- ASSISTANT REPLIES RENDER **BOLD**, *ITALIC*, ~~UNDERLINE~~, AND `CODE` (NOT RAW ASTERISKS)
+- ASSISTANT REPLIES RENDER **BOLD**, *ITALIC*, ~~STRIKETHROUGH~~, AND `INLINE CODE`
+- **FENCED CODE BLOCKS** (``` language) ARE RENDERED AS DARK BOXES WITH LANGUAGE LABEL + **ONE-CLICK COPY** BUTTON
 - KEYBOARD SHORTCUTS:
   - **ENTER** — SEND
   - **SHIFT+ENTER** — NEW LINE
@@ -24,14 +25,14 @@ NATIVE **KDE / QT 6** DESKTOP CHAT CLIENT FOR LOCAL [OLLAMA](https://ollama.com)
 
 ### SUPPORTED ATTACHMENTS
 
-ONLY **TEXT** AND **PROGRAMMING SOURCE** FILES.
+TEXT, SOURCE CODE, **PDF**, **DOCX**, **XLSX** (and best-effort DOC/XLS/ODT).
 
 | CATEGORY | EXAMPLES |
 |----------|----------|
 | TEXT / DATA | `.TXT` `.MD` `.CSV` `.TSV` `.JSON` `.XML` `.YAML` `.LOG` `.INI` `.TOML` |
 | PROGRAMMING | `.C` `.CPP` `.H` `.HPP` `.PY` `.JS` `.TS` `.JAVA` `.GO` `.RS` `.RB` `.CS` `.PHP` `.HTML` `.CSS` `.SQL` `.SH` `.CMAKE` `.QML` `.LUA` `.R` `.DART` … |
 
-**PDF, DOC, DOCX, XLS, XLSX AND OTHER BINARY OFFICE FILES ARE NOT SUPPORTED.**
+**PDF, DOCX, XLSX ARE SUPPORTED** (text extraction). Legacy DOC/XLS need extra tools (`catdoc`, `xls2csv` or LibreOffice).
 
 ----------|------------|
 | DOCUMENTS | `.PDF` `.DOC` `.DOCX` `.ODT` `.RTF` `.TXT` `.MD` |
@@ -115,3 +116,23 @@ OLLAMA-DESKTOP/
 ## LICENSE
 
 USE FREELY FOR PERSONAL AND LOCAL PROJECTS.
+
+---
+
+## FIXES IN THIS BUILD (vs earlier audit)
+
+Critical correctness fixes applied:
+
+1. **Network reply lifecycle (B01)** – Chat/stop no longer share a single reply pointer unsafely. Stale replies are ignored; cancellation emits `streamCancelled` instead of `streamFinished`.
+2. **Request timeouts (B04)** – Transfer timeout + inactivity timer (default 120s) so hung servers fail cleanly.
+3. **Final stream buffer (B07)** – Non-newline-terminated final NDJSON object is parsed on finish.
+4. **Model-list race (B03)** – Only the latest model-list response is accepted.
+5. **Attachment history (C01)** – Full extracted file text is stored on the user message via `apiContent` and reused on follow-up turns.
+6. **Context budget (C04)** – History is trimmed from the oldest messages when total content exceeds ~120k characters.
+7. **Role mapping (C06)** – System / User / Assistant roles are sent correctly.
+8. **XLSX extraction (D04–D06)** – Sheets resolved via `workbook.xml` relationships; sparse columns preserved via cell refs; inline strings handled.
+9. **External tools (D03)** – stdout/stderr kept separate so error text is not mixed into extracted content.
+10. **Markdown** – `~~text~~` renders as strikethrough (`<s>`); code fences close only with matching character and length (A29, A31).
+
+Still known product gaps (not bugs): no conversation persistence, no settings UI, single attachment, sync extraction on UI thread for large files, no vision/image path.
+

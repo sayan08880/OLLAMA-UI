@@ -27,6 +27,7 @@ public:
 protected:
     void keyPressEvent(QKeyEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     void onSendClicked();
@@ -39,6 +40,7 @@ private slots:
     void onModelsFailed(const QString &error);
     void onStreamChunk(const QString &text);
     void onStreamFinished();
+    void onStreamCancelled();
     void onStreamError(const QString &error);
     void onConnectionStatus(bool online);
     void onModelChanged(int index);
@@ -53,6 +55,12 @@ private:
     void showWelcome(bool show);
     void updateAttachmentUi();
     QString loadFileContent(const QString &path, QString *errorOut) const;
+    QString extractPdfText(const QString &path, QString *errorOut) const;
+    QString extractDocxText(const QString &path, QString *errorOut) const;
+    QString extractXlsxText(const QString &path, QString *errorOut) const;
+    QString extractWithExternalTool(const QString &program, const QStringList &args,
+                                    const QString &path, QString *errorOut) const;
+    static QString stripXmlToText(const QString &xml);
     QJsonArray buildMessageHistory() const;
 
     // UI

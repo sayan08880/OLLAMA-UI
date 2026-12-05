@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QKeyEvent>
+#include <QEvent>
 #include <QCloseEvent>
 #include <QScrollBar>
 #include <QTimer>
@@ -18,6 +19,15 @@
 #include <QTextStream>
 #include <QMimeDatabase>
 #include <QMimeType>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QXmlStreamReader>
+#include <QTemporaryDir>
+#include <QDir>
+#include <QRegularExpression>
+#include <QMap>
+#include <QHash>
+#include <QLineEdit>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -34,6 +44,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_client, &OllamaClient::modelsFailed, this, &MainWindow::onModelsFailed);
     connect(m_client, &OllamaClient::streamChunk, this, &MainWindow::onStreamChunk);
     connect(m_client, &OllamaClient::streamFinished, this, &MainWindow::onStreamFinished);
+    connect(m_client, &OllamaClient::streamCancelled, this, &MainWindow::onStreamCancelled);
     connect(m_client, &OllamaClient::streamError, this, &MainWindow::onStreamError);
     connect(m_client, &OllamaClient::connectionStatus, this, &MainWindow::onConnectionStatus);
 
@@ -79,11 +90,31 @@ void MainWindow::setupUi()
 
     m_modelCombo = new QComboBox(m_topBar);
     m_modelCombo->setObjectName(QStringLiteral("modelCombo"));
-    m_modelCombo->setMinimumWidth(180);
-    m_modelCombo->setEditable(false);
+    m_modelCombo->setFixedHeight(36);          // same height as icon buttons
+    m_modelCombo->setMinimumWidth(110);
+    m_modelCombo->setMaximumWidth(140);
+    m_modelCombo->setAttribute(Qt::WA_StyledBackground, true);
+    // Editable + read-only line edit so closed state always shows "MODEL"
+    m_modelCombo->setEditable(true);
+    if (QLineEdit *le = m_modelCombo->lineEdit()) {
+        le->setReadOnly(true);
+        le->setAlignment(Qt::AlignCenter);
+        le->setText(QStringLiteral("MODEL"));
+        le->setFocusPolicy(Qt::NoFocus);
+        le->setFrame(false);
+        le->setAttribute(Qt::WA_StyledBackground, true);
+    }
+    m_modelCombo->setInsertPolicy(QComboBox::NoInsert);
+    m_modelCombo->setFrame(false);
     m_modelCombo->addItem(QStringLiteral("LOADING..."));
+    m_modelCombo->setToolTip(QStringLiteral("CLICK TO SELECT MODEL"));
     connect(m_modelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onModelChanged);
+    // After popup closes / selection, force closed label back to "MODEL"
+    connect(m_modelCombo, &QComboBox::activated, this, [this](int) {
+        if (QLineEdit *le = m_modelCombo->lineEdit())
+            le->setText(QStringLiteral("MODEL"));
+    });
 
     m_refreshBtn = new QPushButton(QStringLiteral("↻"), m_topBar);
     m_refreshBtn->setObjectName(QStringLiteral("iconBtn"));
@@ -96,7 +127,7 @@ void MainWindow::setupUi()
     m_attachBtn->setObjectName(QStringLiteral("iconBtn"));
     m_attachBtn->setFixedSize(36, 36);
     m_attachBtn->setToolTip(QStringLiteral(
-        "ATTACH FILE — TEXT AND PROGRAMMING SOURCE FILES (CTRL+SHIFT+A)"));
+        "ATTACH FILE — TEXT, CODE, PDF, DOCX, XLSX (CTRL+SHIFT+A)"));
     connect(m_attachBtn, &QPushButton::clicked, this, &MainWindow::onAttachFile);
 
     m_clearBtn = new QPushButton(QStringLiteral("⌫"), m_topBar);
@@ -182,11 +213,12 @@ void MainWindow::setupUi()
 
     m_input = new QTextEdit(m_inputBar);
     m_input->setObjectName(QStringLiteral("userInput"));
-    m_input->setPlaceholderText(QStringLiteral("MESSAGE..."));
+    m_input->setPlaceholderText(QStringLiteral("MESSAGE...  (Enter to send · Shift+Enter for new line)"));
     m_input->setAcceptRichText(false);
     m_input->setFixedHeight(44);
     m_input->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_input->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_input->installEventFilter(this);   // Enter → send
 
     m_sendBtn = new QPushButton(QStringLiteral("➤"), m_inputBar);
     m_sendBtn->setObjectName(QStringLiteral("sendBtn"));
@@ -246,18 +278,44 @@ void MainWindow::applyStyle()
         QComboBox#modelCombo {
             background-color: rgba(255, 255, 255, 0.06);
             border: 1px solid rgba(255, 255, 255, 0.10);
-            border-radius: 20px;
-            padding: 6px 14px;
+            border-radius: 10px;              /* same curve as right-side icon buttons */
+            padding: 0px 8px 0px 12px;
             color: #aab0c4;
-            min-height: 28px;
+            min-height: 36px;
+            max-height: 36px;
+            font-weight: 600;
+            letter-spacing: 1px;
         }
         QComboBox#modelCombo:hover {
-            background-color: rgba(255, 255, 255, 0.10);
+            background-color: rgba(255, 255, 255, 0.12);
             color: #f1f2f8;
         }
         QComboBox#modelCombo::drop-down {
+            subcontrol-origin: padding;
+            subcontrol-position: center right;
             border: none;
-            width: 24px;
+            width: 18px;
+            border-top-right-radius: 10px;
+            border-bottom-right-radius: 10px;
+        }
+        QComboBox#modelCombo::down-arrow {
+            width: 0;
+            height: 0;
+            border: none;
+            image: none;
+        }
+        QComboBox#modelCombo QLineEdit {
+            background: transparent;
+            border: none;
+            border-radius: 10px;             /* match outer + icon buttons */
+            color: #aab0c4;
+            font-weight: 600;
+            letter-spacing: 1.2px;
+            padding: 0;
+            selection-background-color: transparent;
+        }
+        QComboBox#modelCombo:hover QLineEdit {
+            color: #f1f2f8;
         }
         QComboBox QAbstractItemView {
             background-color: #141420;
@@ -347,6 +405,54 @@ void MainWindow::applyStyle()
             color: #f1f2f8;
             background: transparent;
             line-height: 1.45;
+        }
+
+        /* ── Code blocks (fenced ```) ── */
+        QFrame#codeBlock {
+            background-color: #0d1117;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 10px;
+            margin-top: 4px;
+            margin-bottom: 4px;
+        }
+        QWidget#codeHeader {
+            background-color: rgba(255, 255, 255, 0.06);
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        QLabel#codeLang {
+            color: #94a3b8;
+            background: transparent;
+            letter-spacing: 0.5px;
+        }
+        QPushButton#codeCopyBtn {
+            background-color: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 6px;
+            color: #cbd5e1;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 10px;
+        }
+        QPushButton#codeCopyBtn:hover {
+            background-color: rgba(52, 211, 153, 0.20);
+            border-color: rgba(52, 211, 153, 0.45);
+            color: #6ee7b7;
+        }
+        QPushButton#codeCopyBtn:pressed {
+            background-color: rgba(52, 211, 153, 0.30);
+        }
+        QWidget#codeBodyWrap {
+            background-color: #0d1117;
+            border-bottom-left-radius: 10px;
+            border-bottom-right-radius: 10px;
+        }
+        QLabel#codeBody {
+            color: #e2e8f0;
+            background: transparent;
+            font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", "Consolas", "Courier New", monospace;
+            line-height: 1.5;
         }
 
         /* Input bar */
@@ -446,8 +552,17 @@ void MainWindow::addMessage(ChatMessage::Role role, const QString &text)
 
 void MainWindow::scrollToBottom()
 {
+    // Force layout so maximum is up-to-date, then scroll
+    if (m_scrollContent)
+        m_scrollContent->adjustSize();
     QScrollBar *bar = m_scroll->verticalScrollBar();
     bar->setValue(bar->maximum());
+    // One more pass after the event loop processes geometry changes
+    QTimer::singleShot(0, this, [this]() {
+        if (!m_scroll) return;
+        QScrollBar *b = m_scroll->verticalScrollBar();
+        b->setValue(b->maximum());
+    });
 }
 
 void MainWindow::showWelcome(bool show)
@@ -488,6 +603,40 @@ void MainWindow::updateAttachmentUi()
 
 QString MainWindow::loadFileContent(const QString &path, QString *errorOut) const
 {
+    QFileInfo fi(path);
+    const QString ext = fi.suffix().toLower();
+
+    // ── Office / PDF formats ──────────────────────────────────────────────
+    if (ext == QLatin1String("pdf"))
+        return extractPdfText(path, errorOut);
+
+    if (ext == QLatin1String("docx"))
+        return extractDocxText(path, errorOut);
+
+    if (ext == QLatin1String("xlsx") || ext == QLatin1String("xlsm"))
+        return extractXlsxText(path, errorOut);
+
+    // Legacy binary Office – try common CLI tools when available
+    if (ext == QLatin1String("doc")) {
+        QString t = extractWithExternalTool(QStringLiteral("catdoc"),
+                                            {QStringLiteral("-w"), path}, path, errorOut);
+        if (!t.isEmpty()) return t;
+        // fallback: LibreOffice headless → text
+        return extractWithExternalTool(QStringLiteral("libreoffice"),
+            {QStringLiteral("--headless"), QStringLiteral("--cat"), path}, path, errorOut);
+    }
+    if (ext == QLatin1String("xls")) {
+        QString t = extractWithExternalTool(QStringLiteral("xls2csv"), {path}, path, errorOut);
+        if (!t.isEmpty()) return t;
+        return extractWithExternalTool(QStringLiteral("ssconvert"),
+            {path, QStringLiteral("fd://1")}, path, errorOut);
+    }
+    if (ext == QLatin1String("odt") || ext == QLatin1String("ods") || ext == QLatin1String("odp")) {
+        return extractWithExternalTool(QStringLiteral("libreoffice"),
+            {QStringLiteral("--headless"), QStringLiteral("--cat"), path}, path, errorOut);
+    }
+
+    // ── Plain text / source code ──────────────────────────────────────────
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
         if (errorOut)
@@ -495,7 +644,7 @@ QString MainWindow::loadFileContent(const QString &path, QString *errorOut) cons
         return {};
     }
 
-    const qint64 maxBytes = 512 * 1024; // 512 KB safety limit for context
+    const qint64 maxBytes = 512 * 1024; // 512 KB safety limit
     const QByteArray raw = f.read(maxBytes + 1);
     f.close();
 
@@ -508,31 +657,22 @@ QString MainWindow::loadFileContent(const QString &path, QString *errorOut) cons
     const bool truncated = raw.size() > maxBytes;
     QByteArray data = truncated ? raw.left(maxBytes) : raw;
 
-    // Detect binary: too many nulls or non-text bytes
-    int nulls = 0;
-    int control = 0;
+    // Detect binary for unknown extensions
+    int nulls = 0, control = 0;
     const int sample = qMin(data.size(), 4096);
     for (int i = 0; i < sample; ++i) {
         const unsigned char c = static_cast<unsigned char>(data.at(i));
-        if (c == 0)
-            ++nulls;
-        else if (c < 9 || (c > 13 && c < 32))
-            ++control;
+        if (c == 0) ++nulls;
+        else if (c < 9 || (c > 13 && c < 32)) ++control;
     }
     const bool looksBinary = (nulls > 2) || (control > sample / 8);
 
-    QFileInfo fi(path);
-    const QString ext = fi.suffix().toLower();
-
-    // Known text / code extensions — always try UTF-8
     static const QStringList textExts = {
-        // docs / data
         QStringLiteral("txt"), QStringLiteral("md"), QStringLiteral("markdown"),
         QStringLiteral("csv"), QStringLiteral("tsv"), QStringLiteral("log"),
         QStringLiteral("json"), QStringLiteral("xml"), QStringLiteral("yaml"),
         QStringLiteral("yml"), QStringLiteral("toml"), QStringLiteral("ini"),
         QStringLiteral("cfg"), QStringLiteral("conf"), QStringLiteral("rtf"),
-        // programming
         QStringLiteral("c"), QStringLiteral("h"), QStringLiteral("cpp"), QStringLiteral("cc"),
         QStringLiteral("cxx"), QStringLiteral("hpp"), QStringLiteral("hh"), QStringLiteral("hxx"),
         QStringLiteral("cs"), QStringLiteral("java"), QStringLiteral("kt"), QStringLiteral("kts"),
@@ -552,26 +692,332 @@ QString MainWindow::loadFileContent(const QString &path, QString *errorOut) cons
         QStringLiteral("dockerfile"), QStringLiteral("gitignore"), QStringLiteral("env")
     };
 
-    // ONLY TEXT AND PROGRAMMING SOURCE FILES ARE SUPPORTED (NO PDF/DOC/XLS)
-    QString text;
     if (looksBinary && !textExts.contains(ext)) {
         if (errorOut)
             *errorOut = QStringLiteral(
-                "ONLY TEXT AND PROGRAMMING FILES ARE SUPPORTED.\n"
-                "PDF, DOC, DOCX, XLS, XLSX AND OTHER BINARY DOCUMENTS ARE NOT SUPPORTED.");
+                "UNSUPPORTED BINARY FORMAT.\n"
+                "Supported: TXT, code, PDF, DOCX, XLSX, and (if tools installed) DOC/XLS/ODT.");
         return {};
     }
 
-    // Decode as UTF-8 (with Latin-1 fallback for older encodings)
-    text = QString::fromUtf8(data);
-    if (text.contains(QChar::ReplacementCharacter)) {
-        // fallback
+    QString text = QString::fromUtf8(data);
+    if (text.contains(QChar::ReplacementCharacter))
         text = QString::fromLatin1(data);
-    }
 
     if (truncated)
         text += QStringLiteral("\n\n[… truncated to 512 KB …]");
 
+    return text;
+}
+
+QString MainWindow::extractWithExternalTool(const QString &program, const QStringList &args,
+                                            const QString &path, QString *errorOut) const
+{
+    Q_UNUSED(path);
+    if (QStandardPaths::findExecutable(program).isEmpty()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("TOOL NOT FOUND: %1  (install it to read this format)").arg(program);
+        return {};
+    }
+    QProcess proc;
+    // Keep stdout and stderr separate so error text is not mixed into content
+    proc.setProcessChannelMode(QProcess::SeparateChannels);
+    proc.start(program, args);
+    if (!proc.waitForStarted(3000) || !proc.waitForFinished(20000)) {
+        if (errorOut)
+            *errorOut = QStringLiteral("FAILED TO RUN %1").arg(program);
+        proc.kill();
+        return {};
+    }
+    const QByteArray stdoutData = proc.readAllStandardOutput();
+    const QByteArray stderrData = proc.readAllStandardError();
+    if (proc.exitCode() != 0 && stdoutData.isEmpty()) {
+        if (errorOut) {
+            QString err = QStringLiteral("%1 EXITED WITH CODE %2").arg(program).arg(proc.exitCode());
+            if (!stderrData.isEmpty())
+                err += QStringLiteral(": ") + QString::fromUtf8(stderrData).left(200);
+            *errorOut = err;
+        }
+        return {};
+    }
+    QString text = QString::fromUtf8(stdoutData);
+    if (text.trimmed().isEmpty()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("NO TEXT EXTRACTED BY %1").arg(program);
+        return {};
+    }
+    if (text.size() > 512 * 1024)
+        text = text.left(512 * 1024) + QStringLiteral("\n\n[… truncated to 512 KB …]");
+    return text;
+}
+
+QString MainWindow::extractPdfText(const QString &path, QString *errorOut) const
+{
+    // Prefer pdftotext (poppler-utils)
+    QString text = extractWithExternalTool(
+        QStringLiteral("pdftotext"),
+        {QStringLiteral("-layout"), QStringLiteral("-nopgbrk"), QStringLiteral("-q"), path, QStringLiteral("-")},
+        path, errorOut);
+    if (!text.isEmpty())
+        return text;
+
+    if (errorOut && errorOut->contains(QLatin1String("TOOL NOT FOUND"))) {
+        *errorOut = QStringLiteral(
+            "PDF SUPPORT REQUIRES poppler-utils.\n"
+            "Install:  sudo apt install poppler-utils   OR   sudo dnf install poppler-utils");
+    }
+    return {};
+}
+
+QString MainWindow::stripXmlToText(const QString &xml)
+{
+    // Fast path: pull text nodes with QXmlStreamReader
+    QString out;
+    QXmlStreamReader reader(xml);
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.isCharacters() && !reader.isWhitespace()) {
+            out += reader.text();
+            out += QLatin1Char(' ');
+        } else if (reader.isStartElement()) {
+            const QString name = reader.name().toString();
+            // Paragraph / row breaks for readability
+            if (name == QLatin1String("p") || name == QLatin1String("br")
+                || name == QLatin1String("tr") || name == QLatin1String("row"))
+                out += QLatin1Char('\n');
+        }
+    }
+    // Collapse excessive whitespace
+    out.replace(QRegularExpression(QStringLiteral("[ \\t]+")), QStringLiteral(" "));
+    out.replace(QRegularExpression(QStringLiteral("\\n{3,}")), QStringLiteral("\n\n"));
+    return out.trimmed();
+}
+
+QString MainWindow::extractDocxText(const QString &path, QString *errorOut) const
+{
+    // DOCX = ZIP containing word/document.xml
+    QProcess proc;
+    proc.start(QStringLiteral("unzip"),
+               {QStringLiteral("-p"), path, QStringLiteral("word/document.xml")});
+    if (!proc.waitForFinished(15000) || proc.exitCode() != 0) {
+        if (errorOut)
+            *errorOut = QStringLiteral("CANNOT READ DOCX (is 'unzip' installed?)");
+        return {};
+    }
+    const QString xml = QString::fromUtf8(proc.readAllStandardOutput());
+    if (xml.isEmpty()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("EMPTY document.xml INSIDE DOCX");
+        return {};
+    }
+    QString text = stripXmlToText(xml);
+    if (text.isEmpty()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("NO TEXT FOUND IN DOCX");
+        return {};
+    }
+    if (text.size() > 512 * 1024)
+        text = text.left(512 * 1024) + QStringLiteral("\n\n[… truncated to 512 KB …]");
+    return text;
+}
+
+QString MainWindow::extractXlsxText(const QString &path, QString *errorOut) const
+{
+    // XLSX is a ZIP package. Resolve sheet paths via workbook relationships
+    // instead of assuming sheet1.xml … sheet5.xml.
+    auto unzipEntry = [&](const QString &entry) -> QString {
+        QProcess p;
+        p.setProcessChannelMode(QProcess::SeparateChannels);
+        p.start(QStringLiteral("unzip"), {QStringLiteral("-p"), path, entry});
+        if (!p.waitForFinished(15000) || p.exitCode() != 0)
+            return {};
+        return QString::fromUtf8(p.readAllStandardOutput());
+    };
+
+    // --- Shared strings ---
+    QStringList shared;
+    {
+        const QString ssXml = unzipEntry(QStringLiteral("xl/sharedStrings.xml"));
+        if (!ssXml.isEmpty()) {
+            QXmlStreamReader reader(ssXml);
+            QString current;
+            while (!reader.atEnd()) {
+                reader.readNext();
+                if (reader.isStartElement() && reader.name() == QLatin1String("si"))
+                    current.clear();
+                else if (reader.isCharacters())
+                    current += reader.text();
+                else if (reader.isEndElement() && reader.name() == QLatin1String("si"))
+                    shared.append(current.trimmed());
+            }
+        }
+    }
+
+    // --- Resolve sheet list from workbook.xml + relationships ---
+    struct SheetInfo { QString name; QString path; };
+    QList<SheetInfo> sheets;
+
+    const QString wbXml = unzipEntry(QStringLiteral("xl/workbook.xml"));
+    const QString relsXml = unzipEntry(QStringLiteral("xl/_rels/workbook.xml.rels"));
+
+    QHash<QString, QString> relIdToTarget;
+    if (!relsXml.isEmpty()) {
+        QXmlStreamReader rr(relsXml);
+        while (!rr.atEnd()) {
+            rr.readNext();
+            if (rr.isStartElement() && rr.name() == QLatin1String("Relationship")) {
+                const QString id = rr.attributes().value(QStringLiteral("Id")).toString();
+                QString target = rr.attributes().value(QStringLiteral("Target")).toString();
+                if (!id.isEmpty() && !target.isEmpty()) {
+                    if (target.startsWith(QLatin1Char('/')))
+                        target = target.mid(1);
+                    else if (!target.startsWith(QLatin1String("xl/")))
+                        target = QStringLiteral("xl/") + target;
+                    relIdToTarget.insert(id, target);
+                }
+            }
+        }
+    }
+
+    if (!wbXml.isEmpty()) {
+        QXmlStreamReader wr(wbXml);
+        while (!wr.atEnd()) {
+            wr.readNext();
+            if (wr.isStartElement() && wr.name() == QLatin1String("sheet")) {
+                const QString name = wr.attributes().value(QStringLiteral("name")).toString();
+                const QString rid = wr.attributes().value(QStringLiteral("r:id")).toString();
+                QString sheetPath = relIdToTarget.value(rid);
+                if (sheetPath.isEmpty()) {
+                    // Fallback naming
+                    const QString sheetId = wr.attributes().value(QStringLiteral("sheetId")).toString();
+                    sheetPath = QStringLiteral("xl/worksheets/sheet%1.xml").arg(sheetId.isEmpty() ? QStringLiteral("1") : sheetId);
+                }
+                sheets.append({name.isEmpty() ? sheetPath : name, sheetPath});
+            }
+        }
+    }
+
+    // Fallback: probe sheet1…sheet20 if workbook parsing failed
+    if (sheets.isEmpty()) {
+        for (int s = 1; s <= 20; ++s) {
+            const QString sp = QStringLiteral("xl/worksheets/sheet%1.xml").arg(s);
+            if (!unzipEntry(sp).isEmpty())
+                sheets.append({QStringLiteral("Sheet %1").arg(s), sp});
+            else if (s > 5)
+                break;
+        }
+    }
+
+    // Helper: column letters -> 0-based index (A=0, Z=25, AA=26, …)
+    auto colIndex = [](const QString &ref) -> int {
+        int col = 0;
+        for (QChar c : ref) {
+            if (!c.isLetter())
+                break;
+            col = col * 26 + (c.toUpper().unicode() - 'A' + 1);
+        }
+        return col > 0 ? col - 1 : 0;
+    };
+
+    QStringList rows;
+    for (int si = 0; si < sheets.size(); ++si) {
+        const SheetInfo &info = sheets.at(si);
+        const QString sheetXml = unzipEntry(info.path);
+        if (sheetXml.isEmpty())
+            continue;
+
+        if (si > 0 || sheets.size() > 1)
+            rows.append(QStringLiteral("\n── %1 ──").arg(info.name));
+
+        QXmlStreamReader reader(sheetXml);
+        QMap<int, QString> currentRow; // col -> value, preserves sparse layout
+        int maxCol = -1;
+
+        auto flushRow = [&]() {
+            if (currentRow.isEmpty())
+                return;
+            QStringList cells;
+            for (int c = 0; c <= maxCol; ++c)
+                cells.append(currentRow.value(c));
+            rows.append(cells.join(QLatin1Char('\t')));
+            currentRow.clear();
+            maxCol = -1;
+        };
+
+        while (!reader.atEnd()) {
+            reader.readNext();
+            if (reader.isStartElement() && reader.name() == QLatin1String("row")) {
+                flushRow();
+            } else if (reader.isStartElement() && reader.name() == QLatin1String("c")) {
+                const QString t = reader.attributes().value(QStringLiteral("t")).toString();
+                const QString r = reader.attributes().value(QStringLiteral("r")).toString(); // e.g. "C12"
+                const int col = colIndex(r);
+
+                QString cellVal;
+                bool hasInline = false;
+
+                // Walk children of <c>
+                while (!(reader.isEndElement() && reader.name() == QLatin1String("c"))) {
+                    reader.readNext();
+                    if (reader.atEnd())
+                        break;
+                    if (reader.isStartElement() && reader.name() == QLatin1String("v")) {
+                        reader.readNext();
+                        if (reader.isCharacters())
+                            cellVal = reader.text().toString();
+                    } else if (reader.isStartElement() && reader.name() == QLatin1String("is")) {
+                        // inlineStr
+                        hasInline = true;
+                        QString inlineText;
+                        while (!(reader.isEndElement() && reader.name() == QLatin1String("is"))) {
+                            reader.readNext();
+                            if (reader.isCharacters())
+                                inlineText += reader.text();
+                            if (reader.atEnd())
+                                break;
+                        }
+                        cellVal = inlineText.trimmed();
+                    }
+                }
+
+                if (!hasInline && t == QLatin1String("s")) { // shared string index
+                    bool ok = false;
+                    int idx = cellVal.toInt(&ok);
+                    if (ok && idx >= 0 && idx < shared.size())
+                        cellVal = shared.at(idx);
+                } else if (t == QLatin1String("b")) {
+                    cellVal = (cellVal == QLatin1String("1")) ? QStringLiteral("TRUE")
+                                                              : QStringLiteral("FALSE");
+                } else if (t == QLatin1String("inlineStr") && !hasInline) {
+                    // already handled via <is>
+                }
+
+                currentRow.insert(col, cellVal);
+                if (col > maxCol)
+                    maxCol = col;
+            } else if (reader.isEndElement() && reader.name() == QLatin1String("row")) {
+                flushRow();
+            }
+        }
+        flushRow();
+    }
+
+    QString text = rows.join(QLatin1Char('\n'));
+    if (text.trimmed().isEmpty()) {
+        // Fallback: libreoffice / ssconvert
+        text = extractWithExternalTool(QStringLiteral("ssconvert"),
+            {path, QStringLiteral("fd://1")}, path, errorOut);
+        if (text.isEmpty())
+            text = extractWithExternalTool(QStringLiteral("libreoffice"),
+                {QStringLiteral("--headless"), QStringLiteral("--cat"), path}, path, errorOut);
+    }
+    if (text.trimmed().isEmpty()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("NO TEXT EXTRACTED FROM XLSX");
+        return {};
+    }
+    if (text.size() > 512 * 1024)
+        text = text.left(512 * 1024) + QStringLiteral("\n\n[… truncated to 512 KB …]");
     return text;
 }
 
@@ -581,9 +1027,10 @@ void MainWindow::onAttachFile()
         return;
 
     const QString filter = QStringLiteral(
-        "TEXT AND CODE ("
+        "SUPPORTED FILES ("
         "*.txt *.md *.markdown *.log *.csv *.tsv "
         "*.json *.xml *.yaml *.yml *.toml *.ini *.cfg *.conf "
+        "*.pdf *.docx *.xlsx *.xlsm *.doc *.xls *.odt *.ods "
         "*.c *.h *.cpp *.cc *.cxx *.hpp *.hh *.hxx "
         "*.cs *.java *.kt *.kts *.py *.pyw *.rb *.go *.rs *.swift "
         "*.js *.jsx *.ts *.tsx *.vue *.svelte *.php *.pl *.pm *.lua "
@@ -593,11 +1040,14 @@ void MainWindow::onAttachFile()
         "*.vb *.fs *.fsx *.f90 *.f95 *.asm *.s "
         "*.dockerfile *.gitignore *.env"
         ");;"
+        "Documents (*.pdf *.docx *.doc *.odt);;"
+        "Spreadsheets (*.xlsx *.xlsm *.xls *.ods *.csv *.tsv);;"
+        "Code (*.c *.cpp *.h *.py *.js *.ts *.java *.go *.rs *.sh);;"
         "ALL FILES (*)");
 
     const QString path = QFileDialog::getOpenFileName(
         this,
-        QStringLiteral("ATTACH TEXT OR PROGRAMMING FILE"),
+        QStringLiteral("ATTACH FILE (TEXT / CODE / PDF / DOCX / XLSX)"),
         QString(),
         filter);
 
@@ -672,6 +1122,12 @@ void MainWindow::onSendClicked()
     }
 
     addMessage(ChatMessage::User, displayText);
+    // Preserve full payload (including attachment text) for future turns
+    if (!m_messages.isEmpty()) {
+        ChatMessage *userMsg = m_messages.last();
+        if (userMsg && userMsg->role() == ChatMessage::User && hasAttach)
+            userMsg->setApiContent(payloadText);
+    }
     m_input->clear();
     m_input->setFixedHeight(44);
 
@@ -682,36 +1138,57 @@ void MainWindow::onSendClicked()
     addMessage(ChatMessage::Assistant, QString());
     setGenerating(true);
 
-    // Build history but replace the last user message content with the full payload
-    // (so the model sees the file text; the bubble shows a shorter version)
     QJsonArray history = buildMessageHistory();
-    if (!history.isEmpty()) {
-        QJsonObject last = history.last().toObject();
-        if (last.value(QStringLiteral("role")).toString() == QStringLiteral("user")) {
-            last.insert(QStringLiteral("content"), payloadText);
-            history.replace(history.size() - 1, last);
-        }
-    }
-
     m_client->chat(m_currentModel, history, true);
 }
 
 QJsonArray MainWindow::buildMessageHistory() const
 {
-    QJsonArray arr;
+    // Soft context budget: keep newest messages whose combined content
+    // stays under ~120k characters (~30k tokens rough estimate).
+    static const int kMaxChars = 120000;
+
+    QList<QJsonObject> ordered;
     for (ChatMessage *msg : m_messages) {
         // Skip empty assistant bubbles still streaming
         if (msg->role() == ChatMessage::Assistant && msg->text().isEmpty()
             && msg == m_currentAssistant)
             continue;
 
+        QString role;
+        switch (msg->role()) {
+        case ChatMessage::User:
+            role = QStringLiteral("user");
+            break;
+        case ChatMessage::System:
+            role = QStringLiteral("system");
+            break;
+        default:
+            role = QStringLiteral("assistant");
+            break;
+        }
+
         QJsonObject o;
-        o.insert(QStringLiteral("role"),
-                 msg->role() == ChatMessage::User ? QStringLiteral("user")
-                                                   : QStringLiteral("assistant"));
-        o.insert(QStringLiteral("content"), msg->text());
-        arr.append(o);
+        o.insert(QStringLiteral("role"), role);
+        // Prefer API content (full attachment text) over display text
+        o.insert(QStringLiteral("content"), msg->apiContent());
+        ordered.append(o);
     }
+
+    // Trim from the front while over budget, always keep the latest user turn
+    int total = 0;
+    for (const QJsonObject &o : ordered)
+        total += o.value(QStringLiteral("content")).toString().size();
+
+    int start = 0;
+    while (total > kMaxChars && start < ordered.size() - 2) {
+        total -= ordered.at(start).value(QStringLiteral("content")).toString().size();
+        ++start;
+    }
+
+    QJsonArray arr;
+    for (int i = start; i < ordered.size(); ++i)
+        arr.append(ordered.at(i));
     return arr;
 }
 
@@ -748,9 +1225,15 @@ void MainWindow::onClearChat()
 void MainWindow::onStopGeneration()
 {
     m_client->stop();
+    if (m_currentAssistant) {
+        if (m_currentAssistant->text().isEmpty())
+            m_currentAssistant->setText(QStringLiteral("[STOPPED]"));
+        else
+            m_currentAssistant->finalize();
+    }
     setGenerating(false);
-    if (m_currentAssistant && m_currentAssistant->text().isEmpty())
-        m_currentAssistant->setText(QStringLiteral("[STOPPED]"));
+    m_currentAssistant = nullptr;
+    scrollToBottom();
 }
 
 void MainWindow::onModelsReady(const QStringList &models)
@@ -761,6 +1244,7 @@ void MainWindow::onModelsReady(const QStringList &models)
     if (models.isEmpty()) {
         m_modelCombo->addItem(QStringLiteral("NO MODELS"));
         m_currentModel.clear();
+        m_modelCombo->setToolTip(QStringLiteral("NO MODELS INSTALLED"));
     } else {
         m_modelCombo->addItems(models);
         // Prefer previously selected or first model
@@ -771,9 +1255,14 @@ void MainWindow::onModelsReady(const QStringList &models)
                 idx = found;
         }
         m_modelCombo->setCurrentIndex(idx);
-        m_currentModel = m_modelCombo->currentText();
+        m_currentModel = m_modelCombo->itemText(idx);
+        m_modelCombo->setToolTip(QStringLiteral("MODEL: %1\nCLICK TO CHANGE").arg(m_currentModel));
     }
     m_modelCombo->blockSignals(false);
+    // Closed state always shows the short label
+    if (QLineEdit *le = m_modelCombo->lineEdit())
+        le->setText(models.isEmpty() ? QStringLiteral("NO MODELS")
+                                     : QStringLiteral("MODEL"));
 }
 
 void MainWindow::onModelsFailed(const QString &error)
@@ -783,18 +1272,36 @@ void MainWindow::onModelsFailed(const QString &error)
     m_modelCombo->addItem(QStringLiteral("OFFLINE"));
     m_modelCombo->blockSignals(false);
     m_currentModel.clear();
-    Q_UNUSED(error);
+    m_modelCombo->setToolTip(error.isEmpty()
+        ? QStringLiteral("OLLAMA OFFLINE")
+        : error);
+    if (QLineEdit *le = m_modelCombo->lineEdit())
+        le->setText(QStringLiteral("OFFLINE"));
 }
 
 void MainWindow::onStreamChunk(const QString &text)
 {
     if (m_currentAssistant)
         m_currentAssistant->appendText(text);
+    // Scroll is cheap; rebuild is throttled inside ChatMessage
     scrollToBottom();
 }
 
 void MainWindow::onStreamFinished()
 {
+    if (m_currentAssistant)
+        m_currentAssistant->finalize();   // final full markdown render
+    setGenerating(false);
+    m_currentAssistant = nullptr;
+    scrollToBottom();
+    m_input->setFocus();
+}
+
+void MainWindow::onStreamCancelled()
+{
+    // User stopped generation: keep partial text, mark stream ended
+    if (m_currentAssistant)
+        m_currentAssistant->finalize();
     setGenerating(false);
     m_currentAssistant = nullptr;
     m_input->setFocus();
@@ -802,14 +1309,17 @@ void MainWindow::onStreamFinished()
 
 void MainWindow::onStreamError(const QString &error)
 {
-    setGenerating(false);
     if (m_currentAssistant) {
         if (m_currentAssistant->text().isEmpty())
             m_currentAssistant->setText(QStringLiteral("ERROR: ") + error);
-        else
+        else {
             m_currentAssistant->appendText(QStringLiteral("\n\n[ERROR: ") + error + QStringLiteral("]"));
+            m_currentAssistant->finalize();
+        }
     }
+    setGenerating(false);
     m_currentAssistant = nullptr;
+    scrollToBottom();
 }
 
 void MainWindow::onConnectionStatus(bool online)
@@ -827,8 +1337,18 @@ void MainWindow::onModelChanged(int index)
         return;
     const QString t = m_modelCombo->itemText(index);
     if (t != QStringLiteral("LOADING...") && t != QStringLiteral("NO MODELS")
-        && t != QStringLiteral("OFFLINE"))
+        && t != QStringLiteral("OFFLINE")) {
         m_currentModel = t;
+        m_modelCombo->setToolTip(QStringLiteral("MODEL: %1\nCLICK TO CHANGE").arg(m_currentModel));
+    }
+    // Keep closed-state label short
+    if (QLineEdit *le = m_modelCombo->lineEdit()) {
+        if (t == QStringLiteral("LOADING...") || t == QStringLiteral("NO MODELS")
+            || t == QStringLiteral("OFFLINE"))
+            le->setText(t);
+        else
+            le->setText(QStringLiteral("MODEL"));
+    }
 }
 
 void MainWindow::refreshModels()
@@ -837,6 +1357,9 @@ void MainWindow::refreshModels()
     m_modelCombo->clear();
     m_modelCombo->addItem(QStringLiteral("LOADING..."));
     m_modelCombo->blockSignals(false);
+    if (QLineEdit *le = m_modelCombo->lineEdit())
+        le->setText(QStringLiteral("MODEL"));
+    m_modelCombo->setToolTip(QStringLiteral("LOADING MODELS…"));
     m_client->listModels();
 }
 
@@ -865,14 +1388,25 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
         return;
     }
 
-    // Enter in input (without Shift) → send
-    if (m_input->hasFocus() && event->key() == Qt::Key_Return
-        && !(event->modifiers() & Qt::ShiftModifier)) {
-        onSendClicked();
-        return;
-    }
+    // Enter is handled by eventFilter on m_input (QTextEdit eats the key otherwise)
 
     QMainWindow::keyPressEvent(event);
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    // QTextEdit consumes Return; intercept here for Enter-to-send
+    if (watched == m_input && event->type() == QEvent::KeyPress) {
+        auto *ke = static_cast<QKeyEvent *>(event);
+        if ((ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)
+            && !(ke->modifiers() & Qt::ShiftModifier)) {
+            if (!m_generating)
+                onSendClicked();
+            return true;   // consume — do not insert newline
+        }
+        // Shift+Enter falls through → newline
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
