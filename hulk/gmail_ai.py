@@ -5,7 +5,7 @@ from hulk.ollama_client import generate_response
 analyzed_emails = []
 
 
-def analyze_email(email):
+def analyze_email(email, model=None):
 
     prompt = f"""
 Analyze the following email and provide a beginner-friendly summary.
@@ -50,7 +50,8 @@ Never invent email details.
 
     return generate_response(
         prompt,
-        system_prompt
+        system_prompt,
+        model=model
     )
 
 
@@ -93,7 +94,7 @@ def analyze_emails(emails):
     print("=" * 55)
 
 
-def generate_email_draft(recipient, topic):
+def generate_email_draft(recipient, topic, model=None):
 
     if not recipient.strip():
         return "ERROR: Recipient email cannot be empty."
@@ -151,5 +152,6 @@ Only generate drafts. Never claim that an email has been sent.
 
     return generate_response(
         prompt,
-        system_prompt
+        system_prompt,
+        model=model
     )

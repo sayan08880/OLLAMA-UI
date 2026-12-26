@@ -1,55 +1,27 @@
-
 #!/usr/bin/env bash
+# First run creates .venv and installs Python packages; later runs start at once.
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
 
-APP_DIR="$HOME/.AI/OLLAMA-UI-VX10"
-VENV="$HOME/.ai"
-URL="http://127.0.0.1:5000"
-LOG="/tmp/hulk-webui.log"
+command -v node >/dev/null || { echo "Node.js is missing. Arch: sudo pacman -S nodejs"; exit 1; }
+node -e 'process.exit(parseInt(process.versions.node) >= 20 ? 0 : 1)' || { echo "Node.js 20 or newer is required."; exit 1; }
+command -v python3 >/dev/null || { echo "Python 3 is missing."; exit 1; }
+command -v cargo >/dev/null || { echo "Rust is missing. Arch: sudo pacman -S rust"; exit 1; }
 
-GREEN='\033[1;32m'
-RESET='\033[0m'
+# Builds the Rust API. The first build takes a few minutes; later it finishes at once.
+cargo build --release --manifest-path rust-api/Cargo.toml --target-dir rust-api/target || exit 1
 
-cd "$APP_DIR" || exit 1
-
-clear
-
-# Activate Python environment
-if [ ! -f "$VENV/bin/activate" ]; then
-    echo "ERROR: .ai environment not found!"
-    exit 1
+[ -x .venv/bin/python ] || python3 -m venv .venv || exit 1
+if ! cmp -s requirements.txt .venv/installed-requirements.txt; then
+    echo "Installing Python packages..."
+    .venv/bin/python -m pip install -q -r requirements.txt || exit 1
+    cp requirements.txt .venv/installed-requirements.txt
 fi
+[ -f .env ] || { cp .env.example .env && chmod 600 .env; }
 
-source "$VENV/bin/activate"
-
-# Check dependencies
-if [ -f requirements.txt ]; then
-    python -m pip install -q -r requirements.txt || exit 1
-fi
-
-# Start app if server is unavailable
-if ! curl -fsS "$URL" >/dev/null 2>&1; then
-    nohup python -u app.py > "$LOG" 2>&1 </dev/null &
-fi
-
-# Wait for server
-ready=0
-
-printf "${GREEN}STARTING THE APP......${RESET}"
-
-for i in {1..60}; do
-    if curl -fsS "$URL" >/dev/null 2>&1; then
-        ready=1
-        break
-    fi
-    sleep 1
-done
-
-if [ "$ready" -ne 1 ]; then
-    printf "\n${GREEN}✗${RESET}\n"
-    exit 1
-fi
-
-printf " ${GREEN}✓${RESET}\n"
-
-# Open browser
-xdg-open "$URL" >/dev/null 2>&1 &
+APP_PORT=$(sed -n 's/^PORT=\([0-9]*\).*/\1/p' .env | tail -1)
+URL="http://127.0.0.1:${APP_PORT:-${PORT:-5000}}"
+( for _ in $(seq 60); do
+      curl -fs "$URL" >/dev/null 2>&1 && { xdg-open "$URL" >/dev/null 2>&1; break; }
+      sleep 0.5
+  done ) &
+exec node server.js

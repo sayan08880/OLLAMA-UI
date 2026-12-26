@@ -170,7 +170,7 @@ def check_tavily_status():
 
 def check_gmail_status():
     try:
-        ok = gmail_connection_status()
+        ok = gmail_connection_status()[0]
         if ok:
             return True, "AUTHENTICATED"
         return False, "NOT CONNECTED"
@@ -434,7 +434,7 @@ def generate_and_save_draft():
         print(f"\n{C.RED}[ERROR] EMAIL TOPIC CANNOT BE EMPTY.{C.RESET}")
         return
 
-    if not gmail_connection_status():
+    if not gmail_connection_status()[0]:
         print(f"\n{C.RED}[ERROR] PLEASE CONNECT GMAIL FIRST.{C.RESET}")
         return
 
@@ -504,7 +504,7 @@ def gmail_menu():
         print_header("GMAIL AUTOMATION")
 
         try:
-            status = gmail_connection_status()
+            status = gmail_connection_status()[0]
         except Exception:
             status = False
 
@@ -544,7 +544,7 @@ def gmail_menu():
         elif choice == "2":
 
             try:
-                if not gmail_connection_status():
+                if not gmail_connection_status()[0]:
                     print(f"\n{C.RED}[ERROR] PLEASE CONNECT GMAIL FIRST.{C.RESET}")
                     press_enter()
                     continue

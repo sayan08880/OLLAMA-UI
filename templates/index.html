@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OLLAMA</title>
-    <link rel="icon" type="image/jpeg" href="logo.png">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ v }}">
+    <link rel="icon" type="image/png" href="/logo.png">
+    <link rel="stylesheet" href="/static/style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 </head>
@@ -34,38 +34,26 @@
             </div>
         </div>
         <div class="topbar-right">
-            <button class="icon-btn" onclick="newChat()" title="NEW CHAT (CTRL+SHIFT+N)">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="12" y1="5" x2="12" y2="19"/>
-                    <line x1="5" y1="12" x2="19" y2="12"/>
-                </svg>
-            </button>
-            <button class="icon-btn" onclick="toggleShortcuts()" title="SHORTCUTS">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
-                    <line x1="8" y1="21" x2="16" y2="21"/>
-                    <line x1="12" y1="17" x2="12" y2="21"/>
-                </svg>
-            </button>
-            <button class="icon-btn" onclick="clearChat()" title="CLEAR CHAT (CTRL+L)">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="3 6 5 6 21 6"/>
-                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+            <button class="icon-btn" onclick="toggleStatus()" title="STATUS" aria-label="STATUS">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <rect x="5" y="5" width="14" height="14" rx="2"/>
+                    <rect x="9" y="9" width="6" height="6"/>
+                    <path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>
                 </svg>
             </button>
         </div>
     </header>
 
-    <!-- Shortcuts Modal -->
-    <div class="modal" id="shortcutsModal" onclick="if(event.target===this)toggleShortcuts()">
-        <div class="modal-box">
-            <h3>KEYBOARD SHORTCUTS</h3>
-            <div class="shortcut-row"><kbd>ENTER</kbd><span>SEND MESSAGE</span></div>
-            <div class="shortcut-row"><kbd>SHIFT</kbd>+<kbd>ENTER</kbd><span>NEW LINE</span></div>
-            <div class="shortcut-row"><kbd>CTRL</kbd>+<kbd>SHIFT</kbd>+<kbd>N</kbd><span>NEW CHAT</span></div>
-            <div class="shortcut-row"><kbd>CTRL</kbd>+<kbd>L</kbd><span>CLEAR CHAT</span></div>
-            <div class="shortcut-row"><kbd>ESC</kbd><span>STOP GENERATING</span></div>
-            <button class="modal-close" onclick="toggleShortcuts()">CLOSE</button>
+    <!-- Status Panel -->
+    <div class="modal" id="statusPanel" onclick="if(event.target===this)toggleStatus()">
+        <div class="modal-box st-box" role="dialog" aria-label="STATUS">
+            <div class="st-head"><h3>STATUS</h3><button class="modal-close st-x" onclick="toggleStatus()">CLOSE</button></div>
+            <div class="st-tabs">
+                <button data-tab="overview">OVERVIEW</button>
+                <button data-tab="model">MODEL</button>
+                <button data-tab="api">API</button>
+            </div>
+            <div id="statusContent"><p class="st-note">Loading...</p></div>
         </div>
     </div>
 
@@ -83,7 +71,7 @@
                         </svg>
                     </div>
                     <h1>WHAT CAN I HELP WITH?</h1>
-                    <p>UPLOAD A FILE OR START TYPING</p>
+                    <p>UPLOAD A FILE, START TYPING, OR TYPE /HELP</p>
                 </div>
             </div>
 
@@ -164,8 +152,10 @@
     </main>
 
     <input type="file" id="fileInput" hidden
-        accept=".txt,.md,.pdf,.py,.js,.jsx,.ts,.tsx,.html,.htm,.css,.scss,.sass,.c,.cpp,.cc,.cxx,.h,.hpp,.java,.kt,.go,.rs,.swift,.rb,.php,.pl,.sh,.bash,.zsh,.json,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.sql,.r,.m,.lua,.dart,.scala,.groovy,.clj,.cs,.vb,.fs,.fsx,.pas,.dpr,.log,.csv,.tsv,.tex,.bib,.dockerfile,.makefile,.cmake,.gradle,.podfile">
+        accept=".txt,.md,.pdf,.docx,.py,.js,.jsx,.ts,.tsx,.html,.htm,.css,.scss,.sass,.c,.cpp,.cc,.cxx,.h,.hpp,.java,.kt,.go,.rs,.swift,.rb,.php,.pl,.sh,.bash,.zsh,.json,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.sql,.r,.m,.lua,.dart,.scala,.groovy,.clj,.cs,.vb,.fs,.fsx,.pas,.dpr,.log,.csv,.tsv,.tex,.bib,.dockerfile,.makefile,.cmake,.gradle,.podfile">
 
-    <script src="{{ url_for('static', filename='script.js') }}?v={{ v }}"></script>
+    <script src="/static/commands.js"></script>
+    <script src="/static/script.js"></script>
+    <script src="/static/status.js"></script>
 </body>
 </html>

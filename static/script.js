@@ -42,13 +42,15 @@ async function checkStatus() {
         statusDot.className = 'dot online';
 
         if (availableModels.length) {
-            const preferred = availableModels.find(m => m.name.includes('qwen2.5-coder') || m.name.includes('qwen2.5'));
+            const preferred = availableModels.find(m => m.name === d.default_model)
+                || availableModels.find(m => m.name.includes('qwen2.5'));
             selectedModel = selectedModel || (preferred ? preferred.name : availableModels[0].name);
         } else {
             selectedModel = null;
         }
         modelName.textContent = selectedModel || 'NO MODELS';
         renderModelMenu();
+        warmModel(selectedModel);
     } catch {
         statusDot.className = 'dot offline';
         modelName.textContent = 'OFFLINE';
@@ -72,9 +74,15 @@ function renderModelMenu() {
             modelName.textContent = m.name;
             modelDropdown.classList.remove('open');
             renderModelMenu();
+            warmModel(m.name);
         };
         modelMenu.appendChild(item);
     });
+}
+
+// Load the model ahead of the first message
+function warmModel(model) {
+    if (model) postJson('/api/warm', { model }).catch(() => {});
 }
 
 function toggleModelMenu() {
@@ -147,7 +155,7 @@ function gmailAction(action) {
     gmailFormFields.innerHTML = '';
 
     if (action === 'connect') {
-        gmailFormFields.innerHTML = '<p class="gmail-hint">THIS WILL OPEN A BROWSER WINDOW FOR GOOGLE OAUTH. MAKE SURE CREDENTIALS.JSON IS PRESENT.</p>';
+        gmailFormFields.innerHTML = '<p class="gmail-hint">THIS OPENS A GOOGLE SIGN-IN TAB. FIRST TIME? EXIT GMAIL AND TYPE /GMAILHELP, THEN /GMAILCONNECT.</p>';
         $('gmailSubmitBtn').textContent = 'CONNECT GMAIL KEY';
     } else if (action === 'read' || action === 'analyze') {
         gmailFormFields.innerHTML = `
@@ -184,7 +192,7 @@ async function submitGmailForm() {
         const body = ai.querySelector('.msg-body');
         body.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
         try {
-            const r = await fetch('/api/gmail/connect', { method: 'POST' });
+            const r = await fetch('/api/gmail/connect', { method: 'POST', headers: { 'X-Ollama-UI': '1' } });
             const d = await r.json();
             body.innerHTML = md(d.message || (d.ok ? 'GMAIL CONNECTED' : 'FAILED'));
             if (d.ok) {
@@ -209,16 +217,20 @@ async function submitGmailForm() {
             const endpoint = action === 'read' ? '/api/gmail/read' : '/api/gmail/analyze';
             const r = await fetch(endpoint, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'X-Ollama-UI': '1' },
                 body: JSON.stringify({ count, model: selectedModel })
             });
+            if ((r.headers.get('content-type') || '').includes('ndjson')) {
+                await streamAnalysis(r, body);
+                return;
+            }
             const d = await r.json();
             if (!d.ok) {
                 body.innerHTML = md(d.message || 'ERROR');
                 return;
             }
             body.classList.add('cards');
-            body.innerHTML = action === 'read' ? renderReadCards(d) : renderAnalysisCards(d);
+            body.innerHTML = renderReadCards(d);
             scroll();
         } catch (e) {
             body.innerHTML = `<span style="color:var(--danger)">ERROR: ${e.message}</span>`;
@@ -244,7 +256,7 @@ async function submitGmailForm() {
         try {
             const r = await fetch('/api/gmail/draft', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'X-Ollama-UI': '1' },
                 body: JSON.stringify({
                     recipient,
                     topic,
@@ -266,6 +278,32 @@ async function submitGmailForm() {
     }
 }
 
+
+// Show each email analysis as soon as it is ready
+async function streamAnalysis(response, body) {
+    const reader = response.body.getReader();
+    const dec = new TextDecoder();
+    const results = [];
+    let buffer = '', total = 0;
+    body.classList.add('cards');
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += dec.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (const line of lines.filter(Boolean)) {
+            const item = JSON.parse(line);
+            if (item.total) total = item.total;
+            else results.push(item);
+            body.innerHTML = (results.length ? renderAnalysisCards({ results }) : '')
+                + (results.length < total
+                    ? `<div class="web-status"><span class="spinner"></span>ANALYZING EMAIL ${results.length + 1} OF ${total}...</div>`
+                    : '');
+            scroll();
+        }
+    }
+}
 
 // ─── GMAIL RESULT CARDS ───
 const SECTION_KEYS = ['SUMMARY', 'CATEGORY', 'IMPORTANT POINTS', 'ACTION REQUIRED', 'SUGGESTED REPLY'];
@@ -389,18 +427,23 @@ function renderDraftCard(d, recipient) {
 fileInput.addEventListener('change', async () => {
     const f = fileInput.files[0];
     if (!f) return;
-    const fd = new FormData();
-    fd.append('file', f);
+    fileChip.style.display = 'flex';
+    fileChip.textContent = 'INDEXING DOCUMENT...';
     try {
-        const r = await fetch('/api/upload', { method: 'POST', body: fd });
+        const r = await fetch('/api/upload', {
+            method: 'POST',
+            headers: { 'X-Ollama-UI': '1', 'X-Filename': encodeURIComponent(f.name), 'Content-Type': 'application/octet-stream' },
+            body: f
+        });
         const d = await r.json();
-        if (d.error) throw new Error(d.error);
-        attached = { name: d.filename, content: d.content };
-        fileChip.style.display = 'flex';
-        fileChip.innerHTML = `📎 ${d.filename}${d.truncated ? ' (TRUNCATED)' : ''} <button onclick="removeFile()">×</button>`;
+        if (!r.ok) throw new Error(d.message || 'ERROR');
+        attached = { name: d.filename, id: d.doc_id };
+        fileChip.innerHTML = `📎 ${esc(d.filename)} · ${d.chunks} SECTIONS${d.truncated ? ' (TRUNCATED)' : ''} <button onclick="removeFile()">×</button>`;
         input.placeholder = 'ASK ABOUT THIS FILE...';
         input.focus();
     } catch (e) {
+        attached = null;
+        fileChip.style.display = 'none';
         alert('UPLOAD FAILED: ' + e.message);
     }
     fileInput.value = '';
@@ -455,6 +498,7 @@ function setSendingState(on) {
 
 async function send() {
     const text = input.value.trim();
+    if (runCommand(text)) { input.value = ''; resize(input); return; }
     if ((!text && !attached) || generating) return;
 
     welcome.style.display = 'none';
@@ -483,11 +527,10 @@ async function send() {
     try {
         const r = await fetch('/api/chat', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Ollama-UI': '1' },
             body: JSON.stringify({
                 message: text || `ANALYZE THIS FILE: ${attached?.name || ''}`,
-                file_content: attached?.content || '',
-                file_name: attached?.name || '',
+                doc_id: attached?.id,
                 model: selectedModel || undefined,
                 web_search: webMode
             }),
@@ -497,31 +540,32 @@ async function send() {
 
         const reader = r.body.getReader();
         const dec = new TextDecoder();
+        let pending = '';
         while (true) {
             const { done, value } = await reader.read();
-            if (done) break;
-            let chunk = dec.decode(value, { stream: true });
+            pending += done ? dec.decode() : dec.decode(value, { stream: true });
 
-            while (chunk.includes('__STATUS__:')) {
-                const sIdx = chunk.indexOf('__STATUS__:');
-                const eIdx = chunk.indexOf('\n', sIdx);
-                const statusText = chunk.slice(sIdx + 10, eIdx === -1 ? undefined : eIdx);
-                chunk = chunk.slice(0, sIdx) + (eIdx === -1 ? '' : chunk.slice(eIdx + 1));
-                if (first) {
+            // Status lines come first; one may arrive split across packets
+            while (first && pending.startsWith('__STATUS__:') && pending.includes('\n')) {
+                const end = pending.indexOf('\n');
+                if (typing.parentNode) {
                     typing.remove();
                     body.appendChild(status);
                     status.style.display = 'flex';
                 }
-                status.innerHTML = '<span class="spinner"></span>' + esc(statusText);
+                status.innerHTML = '<span class="spinner"></span>' + esc(pending.slice(11, end));
+                pending = pending.slice(end + 1);
                 scroll();
             }
-            if (!chunk) continue;
-
-            full += chunk;
-            if (first) { body.innerHTML = ''; first = false; }
-            if (status.parentNode === body) status.remove();
-            body.innerHTML = md(full);
-            scroll();
+            const partial = first && !done && pending && '__STATUS__:'.startsWith(pending.slice(0, 11));
+            if (pending && !partial) {
+                full += pending;
+                pending = '';
+                first = false;
+                body.innerHTML = md(full);
+                scroll();
+            }
+            if (done) break;
         }
     } catch (e) {
         if (e.name === 'AbortError') body.innerHTML = md(full + '\n\n_STOPPED_');
@@ -585,10 +629,6 @@ function newChat() {
 
 function clearChat() {
     newChat();
-}
-
-function toggleShortcuts() {
-    $('shortcutsModal').classList.toggle('open');
 }
 
 document.addEventListener('keydown', e => {

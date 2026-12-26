@@ -1,7 +1,7 @@
 
 import requests
 
-from hulk.config import OLLAMA_URL, OLLAMA_MODEL
+from hulk.config import OLLAMA_URL, OLLAMA_MODEL, OLLAMA_NUM_CTX, OLLAMA_KEEP_ALIVE
 
 
 def check_ollama():
@@ -37,7 +37,7 @@ def check_ollama():
         return False, "Cannot connect to Ollama. Start Ollama first."
 
 
-def generate_response(prompt, system_prompt=None, stream=False):
+def generate_response(prompt, system_prompt=None, stream=False, model=None):
     """Generate a response using the local Ollama model."""
 
     messages = []
@@ -54,11 +54,13 @@ def generate_response(prompt, system_prompt=None, stream=False):
     })
 
     payload = {
-        "model": OLLAMA_MODEL,
+        "model": model or OLLAMA_MODEL,
         "messages": messages,
         "stream": stream,
+        "keep_alive": OLLAMA_KEEP_ALIVE,
         "options": {
-            "temperature": 0.4
+            "temperature": 0.4,
+            "num_ctx": OLLAMA_NUM_CTX
         }
     }
 

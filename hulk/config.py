@@ -10,6 +10,9 @@ load_dotenv()  # also try cwd
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b")
 
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX") or 4096)
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
+
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
 
 GMAIL_CLIENT_FILE = os.getenv("GMAIL_CLIENT_FILE", "credentials.json")

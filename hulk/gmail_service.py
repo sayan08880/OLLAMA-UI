@@ -8,6 +8,7 @@ from email.message import EmailMessage
 
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
+from google.auth.exceptions import RefreshError
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
@@ -132,7 +133,10 @@ def connect_gmail():
 
     if creds and creds.expired and creds.refresh_token:
 
-        creds.refresh(Request())
+        try:
+            creds.refresh(Request())
+        except RefreshError:
+            creds = None  # expired or revoked: sign in again
 
     if not creds or not creds.valid:
 
@@ -151,7 +155,8 @@ def connect_gmail():
         creds = flow.run_local_server(
             port=0,
             access_type="offline",
-            prompt="consent"
+            prompt="consent",
+            timeout_seconds=300
         )
 
     save_token(creds)
