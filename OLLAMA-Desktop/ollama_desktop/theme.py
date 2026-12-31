@@ -94,6 +94,11 @@ QLineEdit:focus, QPlainTextEdit#field:focus {{ border-color: {VIOLET}; }}
 #userAvatar, #aiAvatar {{ border-radius: 10px; font-weight: 700; font-size: 12px; border: 1px solid rgba(255,255,255,36); }}
 #userAvatar {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #3b82f6, stop:1 #8b5cf6); }}
 #aiAvatar {{ background: rgba(255,255,255,23); color: {ACCENT}; }}
+#codeBlock {{ background: #0d0d0d; border: 1px solid rgba(255,255,255,30); border-radius: 12px; }}
+#codeHead {{ background: #2a2a2e; border: none; border-top-left-radius: 11px; border-top-right-radius: 11px; }}
+#codeLanguage {{ color: {TEXT2}; font-size: 12px; background: transparent; }}
+QPlainTextEdit#codeText {{ background: transparent; border: none; selection-background-color: #3e4451;
+    font-family: "JetBrains Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-size: 13px; }}
 #muted {{ color: {TEXT2}; font-size: 12px; }}
 #small {{ color: {TEXT3}; font-size: 11px; }}
 #copyButton {{ font-size: 10px; font-weight: 700; padding: 3px 10px; border-radius: 8px; color: {TEXT2}; }}

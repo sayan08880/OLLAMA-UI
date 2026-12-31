@@ -12,7 +12,7 @@ from . import settings
 class Tracker:
     """Request counters shown in the status window."""
     NAMES = [("chat", "Rust"), ("upload", "Python + Rust"), ("warm", "Rust"), ("models", "Rust"),
-             ("web key", "Rust"), ("gmail credentials", "Python"), ("gmail status", "Python"),
+             ("web connect", "Rust"), ("gmail credentials", "Python"), ("gmail status", "Python"),
              ("gmail connect", "Python"), ("gmail read", "Python"), ("gmail analyze", "Python"),
              ("gmail draft", "Python")]
 

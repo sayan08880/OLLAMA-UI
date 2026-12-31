@@ -1,10 +1,14 @@
 """Chat bubbles, welcome screen and the Gmail result cards."""
 import re
+from email.utils import parsedate_to_datetime
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
+from hulk.email_text import strip_markdown
+
 from . import theme
+from .markdown import MarkdownView
 from .widgets import TextView, copy_button, label
 
 
@@ -51,7 +55,7 @@ class Bubble(QWidget):
     def markdown(self, text):
         if not self.view:
             self.clear()
-            self.view = self.add(TextView())
+            self.view = self.add(MarkdownView())
         self.view.set_markdown(text)
 
     def wait(self, text=""):
@@ -70,15 +74,6 @@ class Bubble(QWidget):
             timer.start()
         self.dots[2] = text
         self.status.setText("●   " + text)
-
-    def add_copy(self, text):
-        row = QHBoxLayout()
-        row.addStretch()
-        row.addWidget(copy_button(text))
-        holder = QWidget()
-        row.setContentsMargins(0, 0, 0, 0)
-        holder.setLayout(row)
-        self.add(holder)
 
     def make_cards(self):
         self.clear()
@@ -171,6 +166,17 @@ def parse_sender(value):
     return value or "UNKNOWN", ""
 
 
+def formal_date(value):
+    """'Thu, 31 Dec 2026 08:04:30 GMT' -> '31 December 2026, 13:34' in local time."""
+    try:
+        when = parsedate_to_datetime(value)
+        if when.tzinfo:
+            when = when.astimezone()
+        return f"{when.day} {when:%B %Y, %H:%M}"
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return str(value or "")[:31]
+
+
 def bullets(text):
     return [line for line in (re.sub(r"^\s*[-•*]\s*", "", raw).strip() for raw in text.split("\n")) if line]
 
@@ -244,7 +250,7 @@ def _head(layout, email):
     who.addWidget(label(address, "small", selectable=True))
     row.addLayout(who, 1)
     meta = QVBoxLayout()
-    for text in (f"EMAIL {email.get('number', '')}", str(email.get("date", ""))[:31]):
+    for text in (f"EMAIL {email.get('number', '')}", formal_date(email.get("date", ""))):
         item = label(text, "small", wrap=False)
         item.setAlignment(Qt.AlignRight)
         meta.addWidget(item)
@@ -261,7 +267,7 @@ def _title(bubble, text):
 def show_read(bubble, data):
     bubble.make_cards()
     count = data["count"]
-    _title(bubble, f"●  LOADED {count} EMAIL{'' if count == 1 else 'S'}")
+    _title(bubble, f"●  INBOX · {count} LATEST EMAIL{'' if count == 1 else 'S'}")
     for email in data["emails"]:
         card, layout = _card()
         _head(layout, email)
@@ -278,9 +284,10 @@ def show_analysis(bubble, data):
     for email in results:
         card, layout = _card()
         _head(layout, email)
-        parts = parse_analysis(email.get("summary", ""))
+        summary = strip_markdown(email.get("summary", ""))
+        parts = parse_analysis(summary)
         if not parts:
-            layout.addWidget(_box("mailBox", email.get("summary", "")))
+            layout.addWidget(_box("mailBox", summary))
         else:
             category = parts.get("CATEGORY", "").split("\n")[0].strip(" *")
             action = parts.get("ACTION REQUIRED", "")

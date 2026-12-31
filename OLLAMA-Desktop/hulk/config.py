@@ -13,7 +13,7 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b")
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX") or 4096)
 OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
 
-TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
+SEARXNG_URL = (os.getenv("SEARXNG_URL") or "http://localhost:8888").rstrip("/")
 
 GMAIL_CLIENT_FILE = os.getenv("GMAIL_CLIENT_FILE", "credentials.json")
 GMAIL_TOKEN_FILE = os.getenv("GMAIL_TOKEN_FILE", "token.json")
@@ -37,4 +37,4 @@ GMAIL_SCOPES = [
 ]
 
 APP_NAME = "OLLAMA UI + HULK"
-APP_VERSION = "6.0.0"
+APP_VERSION = "6.1.0"

@@ -28,10 +28,11 @@ def connect():
 
 def read(count):
     try:
+        from hulk.email_text import shorten
         from hulk.gmail_service import fetch_latest_emails
         emails = fetch_latest_emails(_count(count))
         for email in emails:
-            email["body"] = email["body"][:2000]
+            email["body"] = shorten(email["body"], 2000)
         return {"ok": True, "emails": emails, "count": len(emails)}
     except Exception as error:
         return {"ok": False, "message": str(error).upper()}

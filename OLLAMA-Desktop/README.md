@@ -33,13 +33,29 @@ GNOME on Ubuntu may ask you to right-click the desktop icon and choose **Allow L
 ### Installer options
 
 ```bash
-./install.sh --tavily-key tvly-XXXX --gmail-credentials ~/Downloads/client_secret.json
+./install.sh --searxng-url http://localhost:8888 --gmail-credentials ~/Downloads/client_secret.json
 ./install.sh --yes          # no questions
 ./install.sh --no-system    # no sudo, dependencies already installed
 ```
 
 If `.env`, `credentials.json` or `token.json` from the web version are copied next to `install.sh`,
 they are imported (existing desktop settings are never overwritten).
+
+## Web search (SearXNG)
+
+Free, no API key. You need Docker or Podman.
+
+```bash
+./searxng.sh          # start on http://localhost:8888 (only this computer can reach it)
+./searxng.sh stop     # stop it
+```
+
+Then type `/connectweb` in the app.
+
+## Update
+
+Unzip the new version and run `./install.sh` again. It replaces the installed app and keeps
+your keys, settings and Gmail sign-in.
 
 ## Uninstall
 
@@ -57,7 +73,7 @@ Ollama, your models and system packages are left installed.
 |---|---|
 | Chat / stop | Enter to send, Shift+Enter new line, Esc or the stop button |
 | Documents (PDF, DOCX, code, text, 16 MB) | paperclip, Ctrl+O, or drag and drop |
-| Web search | `/webhelp`, then `/webconnect`, then the globe button |
+| Web search (SearXNG, free) | `./searxng.sh`, then `/connectweb`, then the globe button |
 | Gmail | `/gmailhelp`, then `/gmailconnect`, then the mail button |
 | Status | chip icon (top right) |
 | New / clear chat | Ctrl+Shift+N / Ctrl+L |
@@ -71,7 +87,7 @@ Gmail sign-in is the one step that opens your browser, because Google requires i
 
 | Path | Contents |
 |---|---|
-| `~/.config/ollama-desktop/.env` | settings (model, Ollama address, Tavily key); restart the app after editing |
+| `~/.config/ollama-desktop/.env` | settings (model, Ollama address, SearXNG address); restart the app after editing |
 | `~/.config/ollama-desktop/credentials.json`, `token.json` | Gmail |
 | `~/.config/ollama-desktop/app.log` | messages from the last menu launch (for troubleshooting) |
 | `~/.local/share/ollama-desktop/` | the installed app |

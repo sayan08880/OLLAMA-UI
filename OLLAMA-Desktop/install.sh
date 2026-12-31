@@ -11,7 +11,7 @@ ICONS="$DATA/icons/hicolor"
 ENTRY="$DATA/applications/ollama-desktop.desktop"
 MIN_RUST=1.89
 
-YES=0 SYSTEM=1 TAVILY="" CREDENTIALS=""
+YES=0 SYSTEM=1 SEARXNG="" CREDENTIALS=""
 
 say()  { printf '\n\033[1;32m==>\033[0m \033[1m%s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
@@ -23,7 +23,7 @@ usage() {
 Usage: ./install.sh [options]
   --yes                    do not ask questions (skips the optional downloads and keys)
   --no-system              do not install system packages (no sudo)
-  --tavily-key KEY         save the web search key in .env
+  --searxng-url URL        save the SearXNG address in .env
   --gmail-credentials FILE copy your Google "Desktop app" JSON file
   -h, --help               show this help
 HELP
@@ -33,7 +33,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --yes) YES=1 ;;
         --no-system) SYSTEM=0 ;;
-        --tavily-key) TAVILY="${2:?--tavily-key needs a value}"; shift ;;
+        --searxng-url) SEARXNG="${2:?--searxng-url needs a value}"; shift ;;
         --gmail-credentials) CREDENTIALS="${2:?--gmail-credentials needs a file}"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) usage; die "Unknown option: $1" ;;
@@ -106,13 +106,20 @@ fi
 say "Building the Rust engine (the first time takes a few minutes)"
 cargo build --release --locked --manifest-path "$SRC/engine/Cargo.toml" --target-dir "$SRC/engine/target"
 
-say "Installing the app to $APP"
+version_of() { sed -n 's/^__version__ = "\(.*\)"/\1/p' "$1/ollama_desktop/__init__.py" 2>/dev/null; }
+if [ -d "$APP/ollama_desktop" ]; then
+    say "Updating $(version_of "$APP") -> $(version_of "$SRC") (your settings are kept)"
+    # close a running copy so the new version is what opens next
+    pkill -f "^$APP/.venv/bin/python -m ollama_desktop" 2>/dev/null || true
+else
+    say "Installing the app to $APP"
+fi
 mkdir -p "$APP/bin" "$BIN" "$DATA/applications" "$ICONS/scalable/apps" "$ICONS/256x256/apps"
 rm -rf "$APP/ollama_desktop" "$APP/hulk" "$APP/assets"
 cp -r "$SRC/ollama_desktop" "$SRC/hulk" "$SRC/assets" "$APP/"
 find "$APP/ollama_desktop" "$APP/hulk" -name __pycache__ -prune -exec rm -rf {} +
-cp "$SRC/requirements.txt" "$SRC/.env.example" "$SRC/uninstall.sh" "$APP/"
-chmod +x "$APP/uninstall.sh"
+cp "$SRC/requirements.txt" "$SRC/.env.example" "$SRC/uninstall.sh" "$SRC/searxng.sh" "$APP/"
+chmod +x "$APP/uninstall.sh" "$APP/searxng.sh"
 install -m 755 "$SRC/engine/target/release/ollama-engine" "$APP/bin/ollama-engine"
 
 say "Installing Python packages (Qt is about 100 MB)"
@@ -147,18 +154,15 @@ open(path, "w").write("\n".join(lines) + "\n")
 PY
 }
 
-if [ -z "$TAVILY" ] && interactive && ! grep -q '^TAVILY_API_KEY=tvly-' "$CONFIG/.env"; then
-    echo "Web search (optional). Free key: https://app.tavily.com"
-    read -r -s -p "Paste Tavily key, or press Enter to skip: " TAVILY || TAVILY=""
-    echo
-fi
-if [ -n "$TAVILY" ]; then
-    if [[ "$TAVILY" =~ ^tvly-[A-Za-z0-9_-]{10,200}$ ]]; then
-        set_env TAVILY_API_KEY "$TAVILY"
-        echo "Web search key saved."
+if [ -n "$SEARXNG" ]; then
+    if [[ "$SEARXNG" =~ ^https?://[^[:space:]]+$ ]]; then
+        set_env SEARXNG_URL "${SEARXNG%/}"
+        echo "SearXNG address saved."
     else
-        warn "That is not a Tavily key (starts with tvly-). Use /webconnect in the app."
+        warn "The address must start with http:// or https://. Use /connectweb in the app."
     fi
+elif ask "Start a local SearXNG for free web search (needs Docker or Podman)?"; then
+    bash "$SRC/searxng.sh" || warn "SearXNG did not start. See /webhelp in the app."
 fi
 
 if [ -z "$CREDENTIALS" ] && interactive && [ ! -f "$CONFIG/credentials.json" ]; then

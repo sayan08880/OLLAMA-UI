@@ -3,7 +3,7 @@ import re
 
 from PySide6.QtCore import QByteArray, QPointF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QPainter, QRadialGradient,
-                           QTextCursor, QTextDocument, QTextFormat, QTextOption)
+                           QTextCharFormat,                           QTextCursor, QTextDocument, QTextFormat, QTextOption)
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSizePolicy,
                                QTextBrowser, QWidget)
 
@@ -91,6 +91,7 @@ class TextView(QTextBrowser):
         flags = QTextDocument.MarkdownFeature.MarkdownDialectGitHub | QTextDocument.MarkdownFeature.MarkdownNoHTML
         self.document().setMarkdown(hard_breaks(text), flags)
         self._shade_code()
+        self._shade_inline_code()
         self._fit()
 
     def _shade_code(self):
@@ -103,6 +104,26 @@ class TextView(QTextBrowser):
                 cursor = QTextCursor(block)
                 cursor.setBlockFormat(form)
             block = block.next()
+
+    def _shade_inline_code(self):
+        found = []
+        block = self.document().begin()
+        while block.isValid():
+            parts = block.begin()
+            while not parts.atEnd():
+                part = parts.fragment()
+                if part.charFormat().fontFixedPitch():
+                    found.append((part.position(), part.length()))
+                parts += 1
+            block = block.next()
+        for start, length in found:
+            cursor = QTextCursor(self.document())
+            cursor.setPosition(start)
+            cursor.setPosition(start + length, QTextCursor.KeepAnchor)
+            form = QTextCharFormat()
+            form.setBackground(QColor(255, 255, 255, 28))
+            form.setForeground(QColor("#e5c07b"))
+            cursor.mergeCharFormat(form)
 
     def _fit(self):
         self.document().setTextWidth(max(50, self.viewport().width()))
@@ -130,9 +151,20 @@ class ChatInput(QPlainTextEdit):
         self.textChanged.connect(self._fit)
         self._fit()
 
+    ROW = 38  # same height as the buttons beside it
+
     def _fit(self):
+        self.ensurePolished()  # the style sheet font decides the line height
+        line = self.fontMetrics().lineSpacing()
+        margin = max(2, (self.ROW - line) // 2)
+        if self.document().documentMargin() != margin:
+            self.document().setDocumentMargin(margin)
         lines = max(1, int(self.document().size().height()))
-        self.setFixedHeight(min(160, lines * self.fontMetrics().lineSpacing() + 16))
+        wanted = self.ROW if lines == 1 else lines * line + 2 * margin + 6  # spare pixels: no early scrolling
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded if wanted > 160 else Qt.ScrollBarAlwaysOff)
+        self.setFixedHeight(min(160, wanted))
+        if wanted <= 160:
+            self.verticalScrollBar().setValue(0)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

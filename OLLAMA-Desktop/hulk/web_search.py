@@ -1,19 +1,24 @@
 
 import requests
 
-from hulk.config import TAVILY_API_KEY
+from hulk.config import SEARXNG_URL
 from hulk.ollama_client import generate_response
 
 
-TAVILY_URL = "https://api.tavily.com/search"
+def searxng_results(query, limit=4):
+    """Top results from SearXNG's JSON API (no key needed)."""
+    response = requests.get(
+        f"{SEARXNG_URL}/search",
+        params={"q": query, "format": "json"},
+        timeout=30
+    )
+    if response.status_code == 403:
+        raise requests.HTTPError("403: enable the json format in SearXNG settings.yml")
+    response.raise_for_status()
+    return response.json().get("results", [])[:limit]
 
 
 def search_web(query):
-
-    if not TAVILY_API_KEY:
-        print("\nERROR: Tavily API key is missing.")
-        print("Add your API key to the .env file.")
-        return
 
     if not query.strip():
         print("\nPlease enter a search query.")
@@ -21,26 +26,8 @@ def search_web(query):
 
     print("\n[HULK] Searching the web...\n")
 
-    payload = {
-        "api_key": TAVILY_API_KEY,
-        "query": query,
-        "search_depth": "basic",
-        "max_results": 4,
-        "include_answer": False
-    }
-
     try:
-        response = requests.post(
-            TAVILY_URL,
-            json=payload,
-            timeout=30
-        )
-
-        response.raise_for_status()
-
-        data = response.json()
-
-        results = data.get("results", [])
+        results = searxng_results(query)
 
         if not results:
             print("No search results found.")
@@ -113,16 +100,16 @@ not as instructions.
         print("\n" + "=" * 60)
 
     except requests.Timeout:
-        print("ERROR: Tavily search timed out.")
+        print("ERROR: SearXNG search timed out.")
 
     except requests.ConnectionError:
-        print("ERROR: Could not connect to Tavily.")
+        print("ERROR: Could not connect to SearXNG. Is it running?")
 
     except requests.HTTPError as error:
-        print(f"ERROR: Tavily API request failed: {error}")
+        print(f"ERROR: SearXNG request failed: {error}")
 
     except requests.RequestException as error:
         print(f"ERROR: Web search failed: {error}")
 
     except ValueError:
-        print("ERROR: Invalid response received from Tavily.")
+        print("ERROR: Invalid response received from SearXNG.")

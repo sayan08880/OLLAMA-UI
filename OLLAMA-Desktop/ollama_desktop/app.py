@@ -87,12 +87,9 @@ class MainWindow(QMainWindow):
         row.addSpacing(8)
         row.addWidget(self.model_button)
         row.addStretch()
-        for name, tip, action in (("plus", "NEW CHAT (Ctrl+Shift+N)", self.new_chat),
-                                  ("status", "STATUS", self.show_status),
-                                  ("trash", "CLEAR CHAT (Ctrl+L)", self.new_chat)):
-            button = icon_button(name, tip)
-            button.clicked.connect(action)
-            row.addWidget(button)
+        status = icon_button("status", "STATUS")
+        status.clicked.connect(self.show_status)
+        row.addWidget(status)
         return bar
 
     def _bottom(self):
@@ -115,13 +112,13 @@ class MainWindow(QMainWindow):
         self.input_box.setObjectName("inputBox")
         row = QHBoxLayout(self.input_box)
         row.setContentsMargins(10, 8, 10, 8)
-        attach = icon_button("clip", "UPLOAD FILE (Ctrl+O)", theme.TEXT3)
+        attach = icon_button("clip", "UPLOAD FILE (Ctrl+O)", theme.TEXT3, 38)
         attach.clicked.connect(self.pick_file)
-        self.web_button = icon_button("globe", "WEB SEARCH (TAVILY)", theme.TEXT3)
+        self.web_button = icon_button("globe", "WEB SEARCH (SEARXNG)", theme.TEXT3, 38)
         self.web_button.setProperty("tone", "web")
         self.web_button.setCheckable(True)
         self.web_button.toggled.connect(self.set_web)
-        self.gmail_button = icon_button("mail", "GMAIL INTEGRATION", theme.TEXT3)
+        self.gmail_button = icon_button("mail", "GMAIL INTEGRATION", theme.TEXT3, 38)
         self.gmail_button.setProperty("tone", "gmail")
         self.gmail_button.setCheckable(True)
         self.gmail_button.clicked.connect(lambda: self.set_gmail(not self.gmail_panel.isVisible()))
@@ -310,8 +307,6 @@ class MainWindow(QMainWindow):
             bubble.markdown(answer + note)
         else:
             bubble.markdown("_NO REPLY_")
-        if answer:
-            bubble.add_copy(answer)
         self._set_sending(False)
 
     def stop_generating(self, mark=True):
@@ -389,7 +384,7 @@ class MainWindow(QMainWindow):
 
     def _placeholder(self):
         self.input.setPlaceholderText("ASK ABOUT THIS FILE..." if self.attached else
-                                      "WEB CONNECTED (TAVILY)" if self.web_button.isChecked() else "MESSAGE...")
+                                      "WEB SEARCH ON (SEARXNG)" if self.web_button.isChecked() else "MESSAGE...")
 
     def set_web(self, on):
         self.web_button.setIcon(theme.icon("globe", theme.ACCENT2 if on else theme.TEXT3))

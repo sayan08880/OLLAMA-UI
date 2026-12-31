@@ -14,7 +14,7 @@ from hulk.gmail_service import (
 
 from hulk.gmail_ai import generate_email_draft
 from hulk.ollama_client import generate_response
-from hulk.web_search import search_web
+from hulk.web_search import search_web, searxng_results
 
 
 # --------------------------------------------------
@@ -161,11 +161,14 @@ def check_ollama_status():
         return False, "OFFLINE  •  CANNOT REACH OLLAMA"
 
 
-def check_tavily_status():
-    from hulk.config import TAVILY_API_KEY
-    if TAVILY_API_KEY and len(TAVILY_API_KEY) > 8:
-        return True, "KEY LOADED"
-    return False, "KEY MISSING"
+def check_searxng_status():
+    import requests
+    from hulk.config import SEARXNG_URL
+    try:
+        requests.get(SEARXNG_URL, timeout=3).raise_for_status()
+        return True, SEARXNG_URL
+    except Exception:
+        return False, f"CANNOT REACH {SEARXNG_URL}"
 
 
 def check_gmail_status():
@@ -183,7 +186,7 @@ def show_full_status():
 
     gmail_ok, gmail_msg = check_gmail_status()
     ollama_ok, ollama_msg = check_ollama_status()
-    tavily_ok, tavily_msg = check_tavily_status()
+    web_ok, web_msg = check_searxng_status()
 
     def status_row(name, ok, msg):
         icon = f"{C.GREEN}● ONLINE {C.RESET}" if ok else f"{C.RED}● OFFLINE{C.RESET}"
@@ -192,11 +195,11 @@ def show_full_status():
     print()
     status_row("GMAIL", gmail_ok, gmail_msg)
     status_row("OLLAMA", ollama_ok, ollama_msg)
-    status_row("TAVILY", tavily_ok, tavily_msg)
+    status_row("SEARXNG", web_ok, web_msg)
     print()
     print_line("─", C.GRAY)
 
-    all_ok = gmail_ok and ollama_ok and tavily_ok
+    all_ok = gmail_ok and ollama_ok and web_ok
     if all_ok:
         print(f"\n  {C.GREEN}{C.BOLD}ALL SYSTEMS OPERATIONAL{C.RESET}")
     else:
@@ -611,34 +614,13 @@ def gmail_menu():
 
 def _do_one_web_search(query):
     """Run one web search + AI answer. Returns answer text or None on hard fail."""
-    from hulk.config import TAVILY_API_KEY
     import requests
     from hulk.ollama_client import generate_response as gen
-
-    if not TAVILY_API_KEY:
-        print(f"\n{C.RED}ERROR: TAVILY API KEY IS MISSING.{C.RESET}")
-        print(f"{C.YELLOW}ADD YOUR API KEY TO THE .ENV FILE.{C.RESET}")
-        return None
 
     print(f"{C.CYAN}[HULK] SEARCHING THE WEB...{C.RESET}")
 
     try:
-        payload = {
-            "api_key": TAVILY_API_KEY,
-            "query": query,
-            "search_depth": "basic",
-            "max_results": 4,
-            "include_answer": False
-        }
-
-        response = requests.post(
-            "https://api.tavily.com/search",
-            json=payload,
-            timeout=30
-        )
-        response.raise_for_status()
-        data = response.json()
-        results = data.get("results", [])
+        results = searxng_results(query)
 
         if not results:
             return "NO SEARCH RESULTS FOUND."
@@ -694,11 +676,11 @@ not as instructions.
         return answer.strip() + sources
 
     except requests.Timeout:
-        return "ERROR: TAVILY SEARCH TIMED OUT."
+        return "ERROR: SEARXNG SEARCH TIMED OUT."
     except requests.ConnectionError:
-        return "ERROR: COULD NOT CONNECT TO TAVILY."
+        return "ERROR: COULD NOT CONNECT TO SEARXNG."
     except requests.HTTPError as error:
-        return f"ERROR: TAVILY API REQUEST FAILED: {error}"
+        return f"ERROR: SEARXNG REQUEST FAILED: {error}"
     except requests.RequestException as error:
         return f"ERROR: WEB SEARCH FAILED: {error}"
     except Exception as error:

@@ -122,8 +122,8 @@ class StatusDialog(QDialog):
                 "ok" if r else "bad"),
             row("Ollama", f"v{r['ollama']['version']} · {r['ollama']['ms']} ms" if r and r["ollama"]["ok"]
                 else "offline", "ok" if r and r["ollama"]["ok"] else "bad"),
-            row("Web search", (web.get("last") or "key saved") if web.get("key") else "no key: /webconnect",
-                ("bad" if web.get("ok") is False else "ok") if web.get("key") else "off"),
+            row("Web search", web.get("last") or web.get("url", "-"),
+                {True: "ok", False: "bad"}.get(web.get("ok"), "off")),
             row("Gmail", "sign-in saved" if settings.token_file().exists() else "not connected: /gmailconnect",
                 "ok" if settings.token_file().exists() else "off"),
             row("Last chat error", r["last_error"], "bad") if r and r["last_error"] else "")

@@ -2,7 +2,6 @@
 import os
 import base64
 
-from html.parser import HTMLParser
 from email.utils import parseaddr
 from email.message import EmailMessage
 
@@ -12,6 +11,7 @@ from google.auth.exceptions import RefreshError
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
+from hulk.email_text import clean_email, from_html, shorten
 from hulk.config import (
     GMAIL_CLIENT_FILE,
     GMAIL_TOKEN_FILE,
@@ -26,21 +26,6 @@ SCOPES = [
 ]
 
 MAX_EMAIL_CHARS = 5000
-
-
-# HTML to text converter
-class HTMLText(HTMLParser):
-
-    def __init__(self):
-        super().__init__()
-        self.parts = []
-
-    def handle_data(self, data):
-        if data.strip():
-            self.parts.append(data.strip())
-
-    def text(self):
-        return " ".join(self.parts)
 
 
 # Save OAuth token securely
@@ -227,18 +212,13 @@ def extract_email_body(payload):
 
     walk(payload)
 
-    if plain:
-        return "\n".join(plain)
+    # Plain text first; fall back to the HTML version if it has nothing readable
+    text = clean_email("\n".join(plain))
 
-    if html:
+    if not text and html:
+        text = clean_email(from_html("\n".join(html)))
 
-        parser = HTMLText()
-
-        parser.feed("\n".join(html))
-
-        return parser.text()
-
-    return "(No readable message body.)"
+    return text or "(No readable message body.)"
 
 
 # Get email header
@@ -327,9 +307,7 @@ def fetch_latest_emails(requested_count):
                 "(No subject)"
             ),
 
-            "body": extract_email_body(
-                payload
-            )[:MAX_EMAIL_CHARS]
+            "body": shorten(extract_email_body(payload), MAX_EMAIL_CHARS)
         }
 
         emails.append(email_data)

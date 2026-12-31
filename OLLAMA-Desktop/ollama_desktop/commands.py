@@ -1,4 +1,5 @@
-"""Chat commands: /help /webhelp /webconnect /gmailhelp /gmailconnect"""
+"""Chat commands: /help /webhelp /connectweb /gmailhelp /gmailconnect"""
+import os
 import re
 from pathlib import Path
 
@@ -8,21 +9,22 @@ from . import gmail_tasks, settings, theme
 from .widgets import TextView, label
 
 HELP = """### Commands
-- `/webhelp` how to get a free web search key
-- `/webconnect` paste the key and connect
+- `/webhelp` how to set up free web search (SearXNG)
+- `/connectweb` connect to your SearXNG
 - `/gmailhelp` how to set up Gmail access
 - `/gmailconnect` connect your Gmail account
 
 **Keys:** Enter send · Shift+Enter new line · Esc stop · Ctrl+Shift+N new chat · Ctrl+L clear · Ctrl+O attach"""
 
-WEBHELP = """### Get a free web search key (Tavily)
-1. Open <https://app.tavily.com>
-2. Sign up or log in. The free plan needs no credit card.
-3. Copy the API key from the dashboard. It starts with `tvly-`.
-4. Come back here, type `/webconnect` and paste it.
-5. Click the globe button to turn web search on.
+WEBHELP = """### Free web search with SearXNG
+SearXNG is free and open source. It needs no API key and no account.
 
-A normal search uses 1 credit. Keep the key private."""
+1. Install Docker (Arch: `sudo pacman -S docker`, Ubuntu: `sudo apt install docker.io`).
+2. In the project folder, run `./searxng.sh`. If the app is installed, run `~/.local/share/ollama-desktop/searxng.sh`.
+3. Type `/connectweb` and click **CONNECT**. The address is already filled in.
+4. Click the globe button to turn web search on.
+
+To use another SearXNG server, enter its address. It must allow `json` output. Most public servers block it."""
 
 GMAILHELP = """### Set up Gmail (one time, free)
 1. Open <https://console.cloud.google.com/> and create or pick a project.
@@ -46,34 +48,33 @@ def _result(box, ok, message):
 
 
 def web_connect(window, bubble):
-    _text(bubble, "### Connect web search")
+    _text(bubble, "### Connect web search (SearXNG)")
     field = bubble.add(QLineEdit())
-    field.setEchoMode(QLineEdit.Password)
-    field.setPlaceholderText("tvly-...")
+    field.setText(os.getenv("SEARXNG_URL") or "http://localhost:8888")
     button = bubble.add(QPushButton("CONNECT"))
     box = bubble.add(label())
-    _text(bubble, "The key is saved in `.env` on this computer. No restart needed.")
+    _text(bubble, "No API key needed. See `/webhelp` to start SearXNG.")
 
     def connect():
-        key = field.text().strip()
-        if not key or not button.isEnabled():
+        url = field.text().strip()
+        if not button.isEnabled():
             return
         button.setEnabled(False)
-        _result(box, True, "CHECKING KEY...")
-        done = window.tracker.start("web key")
+        _result(box, True, "TESTING SEARCH...")
+        done = window.tracker.start("web connect")
 
         def answer(event):
             if event["type"] != "result":
                 return
             data = event["data"]
             done(data.get("ok", False))
+            if data.get("ok"):
+                os.environ["SEARXNG_URL"] = url  # prefill next time
             if bubble.dead:
                 return
             button.setEnabled(True)
             _result(box, data.get("ok"), data.get("message", ""))
-            if data.get("ok"):
-                field.clear()
-        window.engine.request("web_key", answer, key=key)
+        window.engine.request("web_url", answer, url=url)
 
     button.clicked.connect(connect)
     field.returnPressed.connect(connect)
@@ -118,7 +119,7 @@ def gmail_connect(window, bubble):
 
 
 STATIC = {"/help": HELP, "/webhelp": WEBHELP, "/gmailhelp": GMAILHELP}
-FORMS = {"/webconnect": web_connect, "/gmailconnect": gmail_connect}
+FORMS = {"/connectweb": web_connect, "/webconnect": web_connect, "/gmailconnect": gmail_connect}
 
 
 def run(window, text):

@@ -31,7 +31,7 @@ rm -f "$HOME/.local/bin/ollama-desktop" \
 if [ "$PURGE" = ask ]; then
     PURGE=no
     if [ -d "$CONFIG" ] && [ -t 0 ]; then
-        read -r -p "Also delete settings, web search key and Gmail sign-in ($CONFIG)? [y/N] " reply || reply=""
+        read -r -p "Also delete settings, web search settings and Gmail sign-in ($CONFIG)? [y/N] " reply || reply=""
         [[ "$reply" =~ ^[Yy] ]] && PURGE=yes
     fi
 fi
